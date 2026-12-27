@@ -29,6 +29,10 @@ Notities voor Claude bij het werken aan deze repo.
 - `rekenen.html` + `rekenen.webmanifest` — Nederlandstalige rekenoefen-app
   (+, −, ×, ÷) met numpad-invoer en gesproken som (SpeechSynthesis, nl-NL).
   Géén spraakherkenning voor antwoorden.
+- `keyboard.html` + `keyboard.webmanifest` — Keyboard leren spelen op gehoor, voor
+  slechtzienden: gesproken noten/akkoorden, metronoom, drie oefenniveaus, eigen
+  liedjes in letterschrift (localStorage). Zoomen blijft hier bewust aan; elke
+  knop groot, hoog contrast en met gesproken feedback.
 
 ## Stack-conventies
 
