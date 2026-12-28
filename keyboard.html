@@ -595,8 +595,13 @@
             UI.playState();
             // Called synchronously inside the tap so iOS allows later speech.
             const intro = Voice.say(namesOnly || settings.level !== 'solo' ? 'Luister.' : 'Speel mee met de tik.');
-            try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
-            await Sound.unlock();
+            // Unlock audio before any await: iOS only allows it during the tap itself.
+            const unlocked = Sound.unlock();
+            // Not awaited: a slow or refused wake lock must never block playback.
+            navigator.wakeLock?.request('screen').then(lock => {
+                if (id === run) wakeLock = lock; else lock.release();
+            }).catch(() => {});
+            await unlocked;
             await intro;
             if (id !== run) return;
 
