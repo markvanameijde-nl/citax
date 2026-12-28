@@ -266,8 +266,6 @@
     // Every line is one phrase ("stukje").
     const Music = (() => {
         const SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-        // Spelled out so Dutch voices pronounce the letter names reliably.
-        const LETTERS = { C: 'cee', D: 'dee', E: 'ee', F: 'ef', G: 'gee', A: 'aa', B: 'bee' };
         const QUALITIES = {
             '':     { say: '',             steps: [0, 4, 7] },
             'm':    { say: ' mineur',      steps: [0, 3, 7] },
@@ -294,6 +292,8 @@
         }
         const lengthLabel = n => String(n).replace(/^0\.5$/, '½').replace(/\.5$/, '½');
 
+        // Names are spoken as plain capital letters. Do not spell them out ("cee",
+        // "gee"): Dutch voices may pronounce those as English words.
         function noteFrom(m) {
             const beats = m[5] ? toLength(m[5]) : 1;
             if (m[4]) return { beats, pitches: [], say: 'rust', label: 'rust', defaultBeats: 1 };
@@ -303,7 +303,7 @@
             return {
                 beats, defaultBeats: 1,
                 pitches: [60 + SEMITONES[letter] + acc + 12 * oct],
-                say: ['lage ', '', 'hoge '][oct + 1] + LETTERS[letter] + ['', ' kruis', ' mol'].at(acc),
+                say: ['lage ', '', 'hoge '][oct + 1] + letter + ['', ' kruis', ' mol'].at(acc),
                 label: letter + ['', '♯', '♭'].at(acc) + ['', ' hoog', ' laag'].at(oct)
             };
         }
@@ -318,7 +318,7 @@
             return {
                 beats, defaultBeats: barBeats,
                 pitches: q.steps.map(s => root + s),
-                say: LETTERS[letter] + ['', ' kruis', ' mol'].at(acc) + q.say,
+                say: letter + ['', ' kruis', ' mol'].at(acc) + q.say,
                 label: letter + ['', '♯', '♭'].at(acc) + (m[3] || '')
             };
         }
@@ -582,7 +582,7 @@
 
         const COUNT = ['een', 'twee', 'drie', 'vier'];
         // Rough time in seconds needed to say a name.
-        const nameTime = text => 0.25 + 0.06 * text.length;
+        const nameTime = text => 0.35 + 0.06 * text.length;
 
         // Plays song beats [from, to) in one of these modes:
         // names: spoken names in tempo, no count-in and no tones
