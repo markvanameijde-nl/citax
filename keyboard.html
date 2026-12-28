@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <!-- Zoom stays enabled on purpose: this app is made for people with low vision. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Keyboard">
+    <meta name="theme-color" content="#1a1a2e">
+    <link rel="manifest" href="keyboard.webmanifest">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='36' fill='%231a1a2e'/%3E%3Ctext x='50%25' y='54%25' text-anchor='middle' dominant-baseline='middle' font-family='system-ui,sans-serif' font-size='110' font-weight='800' fill='%23ffd84a'%3E%E2%99%AA%3C/text%3E%3C/svg%3E">
+    <title>Keyboard oefenen</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #1a1a2e;
+            color: #fff;
+            font-size: 1.375rem;
+            line-height: 1.35;
+            min-height: 100vh;
+            min-height: 100dvh;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        .screen {
+            display: none;
+            flex-direction: column;
+            gap: 28px;
+            width: 100%;
+            max-width: 760px;
+            margin: 0 auto;
+            padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
+        }
+        .screen.active { display: flex; }
+
+        h1 { font-size: 2.25rem; line-height: 1.15; overflow-wrap: anywhere; }
+        h1:focus { outline: none; }
+        h2, label, legend { font-size: 1.375rem; font-weight: 700; margin-bottom: 10px; display: block; }
+        fieldset { border: 0; min-width: 0; }
+
+        button, input, textarea {
+            font: inherit;
+            color: #fff;
+            background: #2a2a4a;
+            border: 3px solid #9a9ad0;
+            border-radius: 18px;
+        }
+        button {
+            min-height: 72px;
+            padding: 10px 14px;
+            font-weight: 700;
+            cursor: pointer;
+            overflow-wrap: anywhere;
+        }
+        button:active { background: #4a4a7a; }
+        button[aria-pressed="true"] {
+            background: #ffd84a;
+            border-color: #ffd84a;
+            color: #14142a;
+        }
+        /* Selected state is never shown by colour alone. */
+        button[aria-pressed="true"]::before { content: "✓ "; }
+        :focus-visible { outline: 5px solid #fff; outline-offset: 4px; }
+
+        input, textarea {
+            width: 100%;
+            padding: 14px;
+            -webkit-user-select: text;
+            user-select: text;
+        }
+        textarea { min-height: 170px; font-size: 1.75rem; line-height: 1.5; }
+
+        .row { display: grid; gap: 12px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+        .stack { display: grid; gap: 12px; }
+        .grid4 { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .grid4 button { padding: 8px 4px; }
+        #mods { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .big { font-size: 2.5rem; }
+
+        #stage {
+            background: #0c0c18;
+            border: 3px solid #9a9ad0;
+            border-radius: 22px;
+            padding: 18px;
+        }
+        #status { color: #ffd84a; font-weight: 700; }
+        #notes {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 10px;
+            margin-top: 8px;
+            font-size: clamp(2.5rem, 11vw, 4.25rem);
+            font-weight: 800;
+            line-height: 1.2;
+        }
+        #notes span { padding: 0 8px; border-radius: 12px; }
+        #notes span.now { background: #ffd84a; color: #14142a; }
+        #notes small { font-size: 0.45em; font-weight: 700; }
+        #notes .break { flex-basis: 100%; height: 0; padding: 0; }
+
+        #tempo { grid-template-columns: 1fr 1.3fr 1fr; grid-auto-flow: row; align-items: center; text-align: center; }
+        #tempo output { font-size: 2.5rem; font-weight: 800; line-height: 1.1; }
+
+        .dock {
+            position: sticky;
+            bottom: 0;
+            margin: 0 -16px calc(-24px - env(safe-area-inset-bottom));
+            padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+            background: #1a1a2e;
+        }
+        #start {
+            width: 100%;
+            min-height: 104px;
+            font-size: 2.5rem;
+            background: #5fe39b;
+            border-color: #5fe39b;
+            color: #0c1a12;
+        }
+        #start.playing { background: #ff8a8a; border-color: #ff8a8a; color: #240606; }
+
+        .danger { border-color: #ff8a8a; }
+        .primary { background: #5fe39b; border-color: #5fe39b; color: #0c1a12; }
+        .hint { color: #dcdcf5; }
+        .error { color: #ffb3b3; font-weight: 700; }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+
+<!-- ==================== Practice ==================== -->
+<main class="screen active" id="practice">
+    <button id="openSongs">Ander liedje kiezen</button>
+    <h1 id="songTitle" tabindex="-1"></h1>
+    <p id="voiceWarning" class="error" hidden>Er is geen Nederlandse stem gevonden op dit apparaat. Installeer een Nederlandse stem in de instellingen van je telefoon of computer.</p>
+
+    <section id="stage" aria-label="Noten">
+        <p id="status"></p>
+        <div id="notes"></div>
+    </section>
+    <button id="hear">Noten vooraf horen</button>
+
+    <section aria-labelledby="phraseLabel">
+        <h2 id="phraseLabel"></h2>
+        <div class="row">
+            <button id="prevPhrase">Vorige</button>
+            <button id="nextPhrase">Volgende</button>
+        </div>
+        <div class="row" style="margin-top:12px">
+            <button id="wholeSong">Hele liedje</button>
+            <button id="repeat">Herhalen</button>
+        </div>
+    </section>
+
+    <fieldset>
+        <legend>Hand</legend>
+        <div class="row">
+            <button data-hand="left">Links: akkoorden</button>
+            <button data-hand="right">Rechts: melodie</button>
+        </div>
+    </fieldset>
+
+    <fieldset>
+        <legend>Oefenniveau</legend>
+        <div class="stack">
+            <button data-level="listen">1. Luisteren</button>
+            <button data-level="play">2. Meespelen</button>
+            <button data-level="solo">3. Zelfstandig</button>
+        </div>
+    </fieldset>
+
+    <section aria-label="Tempo">
+        <h2>Tempo</h2>
+        <div class="row" id="tempo">
+            <button id="slower" class="big" aria-label="Langzamer">−</button>
+            <p><output id="bpm"></output><br>tellen per minuut</p>
+            <button id="faster" class="big" aria-label="Sneller">+</button>
+        </div>
+    </section>
+
+    <div class="stack">
+        <button id="metronome">Metronoom</button>
+        <button id="speakButtons">Knoppen uitspreken</button>
+    </div>
+
+    <div class="dock"><button id="start">Start</button></div>
+</main>
+
+<!-- ==================== Song list ==================== -->
+<main class="screen" id="songs">
+    <button id="songsBack">Terug</button>
+    <h1 tabindex="-1">Kies een liedje</h1>
+    <div class="stack" id="songList"></div>
+    <button id="newSong" class="primary">Nieuw liedje maken</button>
+    <button id="editSong"></button>
+</main>
+
+<!-- ==================== Editor ==================== -->
+<main class="screen" id="editor">
+    <h1 tabindex="-1">Liedje invoeren</h1>
+    <div>
+        <label for="titleInput">Naam van het liedje</label>
+        <input id="titleInput" autocomplete="off">
+    </div>
+    <fieldset>
+        <legend>Tellen per maat</legend>
+        <div class="row">
+            <button data-beats="2">2</button>
+            <button data-beats="3">3</button>
+            <button data-beats="4">4</button>
+        </div>
+    </fieldset>
+    <fieldset>
+        <legend>Wat voer je in?</legend>
+        <div class="row">
+            <button data-part="chords">Akkoorden links</button>
+            <button data-part="melody">Melodie rechts</button>
+        </div>
+    </fieldset>
+
+    <div>
+        <label for="partText" id="partLabel"></label>
+        <textarea id="partText" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="partHint"></textarea>
+        <p class="error" id="partError" role="alert"></p>
+        <p class="hint" id="partHint"></p>
+    </div>
+
+    <fieldset>
+        <legend>Lengte</legend>
+        <div class="grid4" id="lengths"></div>
+    </fieldset>
+    <fieldset>
+        <legend id="modsLegend"></legend>
+        <div class="grid4" id="mods"></div>
+    </fieldset>
+    <fieldset>
+        <legend id="padLegend"></legend>
+        <div class="grid4" id="pad"></div>
+    </fieldset>
+    <div class="stack">
+        <button id="newLine">Nieuw stukje beginnen</button>
+        <button id="undo">Laatste wissen</button>
+        <button id="hearPart">Voorlezen wat er staat</button>
+        <button id="save" class="primary">Opslaan</button>
+        <button id="cancelEdit">Terug zonder opslaan</button>
+        <button id="deleteSong" class="danger">Liedje verwijderen</button>
+    </div>
+</main>
+
+<script>
+(() => {
+    'use strict';
+    const $ = id => document.getElementById(id);
+
+    // ==================== Music notation ====================
+    // Melody: letter, optional # or b, optional + (high) or _ (low), optional
+    //         length in beats. "C D E2 F#0.5 C+ G_ R". Default length: 1 beat.
+    // Chords: "C Am G7 F:2". Default length: one full bar.
+    // Every line is one phrase ("stukje").
+    const Music = (() => {
+        const SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+        // Spelled out so Dutch voices pronounce the letter names reliably.
+        const LETTERS = { C: 'cee', D: 'dee', E: 'ee', F: 'ef', G: 'gee', A: 'aa', B: 'bee' };
+        const QUALITIES = {
+            '':     { say: '',             steps: [0, 4, 7] },
+            'm':    { say: ' mineur',      steps: [0, 3, 7] },
+            '7':    { say: ' zeven',       steps: [0, 4, 7, 10] },
+            'm7':   { say: ' mineur zeven', steps: [0, 3, 7, 10] },
+            'maj7': { say: ' majeur zeven', steps: [0, 4, 7, 11] },
+            'sus4': { say: ' sus vier',    steps: [0, 5, 7] },
+            'sus2': { say: ' sus twee',    steps: [0, 2, 7] },
+            'dim':  { say: ' verminderd',  steps: [0, 3, 6] },
+            'aug':  { say: ' overmatig',   steps: [0, 4, 8] }
+        };
+        const NOTE = /(?:([A-Ga-g])([#♯♭b]?)([+'’_]?)|([Rr]))(\d+(?:[.,]\d+)?|½)?/y;
+        const CHORD = /(?:([A-Ga-g])([#♯♭b]?)(maj7|sus4|sus2|dim|aug|m7|m|7)?|([Rr]))(?::(\d+(?:[.,]\d+)?|½))?(?=[\s|,;–—-]|$)/y;
+        const SEPARATOR = /[\s|,;.–—-]+/y;
+
+        const accidental = a => !a ? 0 : (a === '#' || a === '♯') ? 1 : -1;
+        const toLength = s => s === '½' ? 0.5 : parseFloat(s.replace(',', '.'));
+
+        function lengthWords(n) {
+            if (n === 0.5) return 'halve tel';
+            if (n === 1) return 'één tel';
+            if (n === 1.5) return 'anderhalve tel';
+            return String(n).replace('.', ',') + ' tellen';
+        }
+        const lengthLabel = n => String(n).replace(/^0\.5$/, '½').replace(/\.5$/, '½');
+
+        function noteFrom(m) {
+            const beats = m[5] ? toLength(m[5]) : 1;
+            if (m[4]) return { beats, pitches: [], say: 'rust', label: 'rust', defaultBeats: 1 };
+            const letter = m[1].toUpperCase();
+            const acc = accidental(m[2]);
+            const oct = !m[3] ? 0 : m[3] === '_' ? -1 : 1;
+            return {
+                beats, defaultBeats: 1,
+                pitches: [60 + SEMITONES[letter] + acc + 12 * oct],
+                say: ['lage ', '', 'hoge '][oct + 1] + LETTERS[letter] + ['', ' kruis', ' mol'].at(acc),
+                label: letter + ['', '♯', '♭'].at(acc) + ['', ' hoog', ' laag'].at(oct)
+            };
+        }
+
+        function chordFrom(m, barBeats) {
+            const beats = m[5] ? toLength(m[5]) : barBeats;
+            if (m[4]) return { beats, pitches: [], say: 'rust', label: 'rust', defaultBeats: barBeats };
+            const letter = m[1].toUpperCase();
+            const acc = accidental(m[2]);
+            const q = QUALITIES[m[3] || ''];
+            const root = 48 + SEMITONES[letter] + acc;
+            return {
+                beats, defaultBeats: barBeats,
+                pitches: q.steps.map(s => root + s),
+                say: LETTERS[letter] + ['', ' kruis', ' mol'].at(acc) + q.say,
+                label: letter + ['', '♯', '♭'].at(acc) + (m[3] || '')
+            };
+        }
+
+        // Returns { phrases: [{ start, end, notes }], errors, last }.
+        // Positions are in beats from the start of the song.
+        function parse(text, part, barBeats) {
+            const re = part === 'chords' ? CHORD : NOTE;
+            const phrases = [], errors = [];
+            let beat = 0, offset = 0, last = null;
+            text.split('\n').forEach((line, i) => {
+                const notes = [];
+                const start = beat;
+                let pos = 0;
+                while (pos < line.length) {
+                    SEPARATOR.lastIndex = pos;
+                    const sep = SEPARATOR.exec(line);
+                    if (sep) { pos += sep[0].length; continue; }
+                    re.lastIndex = pos;
+                    const m = re.exec(line);
+                    const item = m && (part === 'chords' ? chordFrom(m, barBeats) : noteFrom(m));
+                    if (!item || !(item.beats > 0 && item.beats <= 16)) {
+                        const word = line.slice(pos).match(/^\S+/)[0];
+                        errors.push(`Regel ${i + 1}: ${word} begrijp ik niet.`);
+                        pos += word.length;
+                        continue;
+                    }
+                    item.at = beat;
+                    beat += item.beats;
+                    notes.push(item);
+                    last = offset + pos;
+                    pos += m[0].length;
+                }
+                if (notes.length) phrases.push({ start, end: beat, notes });
+                offset += line.length + 1;
+            });
+            return { phrases, errors, last };
+        }
+
+        const sayWithLength = n => n.say + (n.beats === n.defaultBeats ? '' : ' ' + lengthWords(n.beats));
+
+        // One spoken sentence per bar, so the listener hears the bar structure.
+        function sentences(phrase, barBeats) {
+            const bars = new Map();
+            for (const n of phrase.notes) {
+                const bar = Math.floor(n.at / barBeats);
+                if (!bars.has(bar)) bars.set(bar, []);
+                bars.get(bar).push(sayWithLength(n));
+            }
+            return [...bars.values()].map(b => b.join(', ') + '.');
+        }
+
+        return { parse, sentences, lengthWords, lengthLabel };
+    })();
+
+    // ==================== Songs and settings ====================
+    const BUILT_IN = [
+        {
+            id: 'eerste', title: 'Eerste oefening', beats: 4,
+            melody: 'C D E G\nG E D C\nC E G E\nD D C2',
+            chords: 'C\nC\nC\nG:2 C:2'
+        },
+        {
+            id: 'vader-jacob', title: 'Vader Jacob', beats: 4,
+            melody: 'C D E C\nC D E C\nE F G2\nE F G2\nG0.5 A0.5 G0.5 F0.5 E C\nG0.5 A0.5 G0.5 F0.5 E C\nC G_ C2\nC G_ C2',
+            chords: 'C\nC\nC\nC\nC\nC\nC\nC'
+        },
+        {
+            id: 'kortjakje', title: 'Altijd is Kortjakje ziek', beats: 4,
+            melody: 'C C G G A A G2\nF F E E D D C2\nG G F F E E D2\nG G F F E E D2\nC C G G A A G2\nF F E E D D C2',
+            chords: 'C F:2 C:2\nF:2 C:2 G:2 C:2\nC:2 F:2 C:2 G:2\nC:2 F:2 C:2 G:2\nC F:2 C:2\nF:2 C:2 G:2 C:2'
+        },
+        {
+            id: 'ode', title: 'Ode aan de vreugde', beats: 4,
+            melody: 'E E F G G F E D\nC C D E E1.5 D0.5 D2\nE E F G G F E D\nC C D E D1.5 C0.5 C2\nD D E C D E0.5 F0.5 E C\nD E0.5 F0.5 E D C D G_2\nE E F G G F E D\nC C D E D1.5 C0.5 C2',
+            chords: 'C G\nC C:2 G:2\nC G\nC G:2 C:2\nG G\nG C:2 G:2\nC G\nC G:2 C:2'
+        }
+    ];
+
+    const Store = {
+        read(key, fallback) {
+            try { return JSON.parse(localStorage.getItem('keyboard.' + key)) ?? fallback; }
+            catch { return fallback; }
+        },
+        write(key, value) {
+            try { localStorage.setItem('keyboard.' + key, JSON.stringify(value)); return true; }
+            catch { return false; }
+        }
+    };
+
+    let ownSongs = Store.read('songs', []);
+    const allSongs = () => [...ownSongs, ...BUILT_IN];
+
+    const settings = Object.assign({
+        songId: 'eerste', hand: 'right', level: 'listen', bpm: 60,
+        metronome: true, repeat: false, speakButtons: true
+    }, Store.read('settings', {}));
+    const saveSettings = () => Store.write('settings', settings);
+
+    // ==================== Speech ====================
+    const Voice = (() => {
+        const synth = window.speechSynthesis;
+        let voice = null;
+        let current = null; // keeps the utterance alive; Chrome may otherwise drop onend
+
+        function pick() {
+            const voices = synth.getVoices();
+            voice = voices.find(v => /^nl[-_]NL/i.test(v.lang)) || voices.find(v => /^nl/i.test(v.lang)) || null;
+            $('voiceWarning').hidden = !voices.length || !!voice;
+        }
+        if (synth) {
+            pick();
+            synth.onvoiceschanged = pick;
+        } else {
+            $('voiceWarning').hidden = false;
+        }
+
+        // Interrupts whatever is being said. Resolves when finished or cancelled.
+        function say(text, rate = 0.95) {
+            if (!synth || !text) return Promise.resolve();
+            if (synth.speaking || synth.pending) synth.cancel();
+            return new Promise(resolve => {
+                const u = new SpeechSynthesisUtterance(text);
+                u.lang = 'nl-NL';
+                if (voice) u.voice = voice;
+                u.rate = rate;
+                // Safety net: some browsers never report the end of an utterance.
+                const timer = setTimeout(resolve, 3000 + text.length * 150);
+                u.onend = u.onerror = () => { clearTimeout(timer); resolve(); };
+                current = u;
+                synth.speak(u);
+            });
+        }
+        return { say, stop: () => synth && synth.cancel() };
+    })();
+
+    // Spoken feedback for buttons; can be switched off for screen reader users.
+    const feedback = text => { if (settings.speakButtons) Voice.say(text, 1.05); };
+
+    // ==================== Sound ====================
+    const Sound = (() => {
+        let ctx = null, out = null;
+
+        // Must be called from a tap or key press (browser autoplay rules).
+        async function unlock() {
+            if (!ctx) {
+                // Lets iPhones play sound even with the mute switch on.
+                try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+                ctx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (!out) {
+                out = ctx.createGain();
+                out.connect(ctx.destination);
+            }
+            if (ctx.state !== 'running') {
+                await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 800))]);
+            }
+        }
+        function osc(type, freq, gain, at, dur) {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = type;
+            o.frequency.value = freq;
+            g.gain.setValueAtTime(0.0001, at);
+            g.gain.exponentialRampToValueAtTime(gain, at + 0.008);
+            g.gain.exponentialRampToValueAtTime(gain * 0.35, at + Math.max(0.02, dur * 0.8));
+            g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+            o.connect(g).connect(out);
+            o.start(at);
+            o.stop(at + dur + 0.02);
+        }
+        function notes(pitches, at, dur) {
+            const gain = 0.3 / Math.sqrt(pitches.length || 1);
+            for (const p of pitches) {
+                const f = 440 * 2 ** ((p - 69) / 12);
+                osc('triangle', f, gain, at, dur);
+                osc('sine', f * 2, gain * 0.3, at, dur * 0.6);
+            }
+        }
+        const tick = (accent, at) => osc('square', accent ? 1600 : 1000, accent ? 0.22 : 0.13, at, 0.045);
+        function silence() {
+            if (out) { out.disconnect(); out = null; }
+        }
+        return { unlock, notes, tick, silence, now: () => ctx.currentTime };
+    })();
+
+    // ==================== Player ====================
+    const Player = (() => {
+        const LOOKAHEAD = 0.15;  // seconds of audio scheduled in advance
+        const VOICE_LEAD = 0.1;  // speech engines need a moment to start
+        const MIN_NAME_GAP = 0.4; // faster notes are played but not named
+        let run = 0, playing = false, wakeLock = null;
+        let anchor = null;       // { beat, time }: maps beats to audio time
+
+        const spb = () => 60 / settings.bpm;
+        const timeOf = beat => anchor.time + (beat - anchor.beat) * spb();
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+        function setBpm(bpm) {
+            if (anchor) {
+                // Keep already scheduled audio in place and bend time after it.
+                const time = Math.max(Sound.now() + LOOKAHEAD, anchor.time);
+                const beat = anchor.beat + (time - anchor.time) / spb();
+                settings.bpm = bpm;
+                anchor = { beat, time };
+            } else settings.bpm = bpm;
+        }
+
+        // Plays song beats [from, to) with a spoken count-in of at least one bar.
+        function playRange(id, notes, from, to, barBeats) {
+            const level = settings.level;
+            const first = (Math.floor(from / barBeats) - 1) * barBeats;
+            const audio = [], speech = [];
+            for (let b = first; b < to; b++) {
+                const inBar = ((b % barBeats) + barBeats) % barBeats;
+                const countIn = b < from;
+                audio.push({ beat: b, go: t => (countIn || settings.metronome) && Sound.tick(inBar === 0, t) });
+                if (countIn) speech.push({ beat: b, say: String(inBar + 1) });
+                else if (level === 'solo' && inBar === 0 && b > from) speech.push({ beat: b, say: 'maat ' + (b / barBeats + 1) });
+            }
+            for (const n of notes) {
+                if (level === 'listen') {
+                    audio.push({ beat: n.at, go: t => Sound.notes(n.pitches, t, n.beats * spb() * 0.95) });
+                }
+                speech.push({ beat: n.at, note: n, say: level === 'listen' ? n.say : null });
+            }
+            const byBeat = (a, b) => a.beat - b.beat;
+            audio.sort(byBeat);
+            speech.sort(byBeat);
+
+            anchor = { beat: first, time: Sound.now() + 0.25 };
+            UI.status('Tel mee');
+            return new Promise(resolve => {
+                const timer = setInterval(() => {
+                    if (id !== run) { clearInterval(timer); return resolve(); }
+                    const now = Sound.now();
+                    while (audio.length && timeOf(audio[0].beat) < now + LOOKAHEAD) {
+                        const e = audio.shift();
+                        e.go(Math.max(now, timeOf(e.beat)));
+                    }
+                    while (speech.length && timeOf(speech[0].beat) - VOICE_LEAD <= now) {
+                        const e = speech.shift();
+                        if (e.note) {
+                            UI.highlight(e.note);
+                            UI.status(level === 'listen' ? 'Luister' : 'Nu spelen');
+                        }
+                        const tooFast = e.note && e.note.beats * spb() < MIN_NAME_GAP;
+                        if (e.say && !tooFast) Voice.say(e.say, 1.25);
+                    }
+                    if (now >= timeOf(to)) {
+                        clearInterval(timer);
+                        anchor = null;
+                        resolve();
+                    }
+                }, 25);
+            });
+        }
+
+        async function announce(id, phrase, number, barBeats) {
+            UI.highlight(null);
+            UI.showPhrase(phrase);
+            UI.status('Luister naar de noten');
+            await Voice.say(`Stukje ${number}.`);
+            for (const s of Music.sentences(phrase, barBeats)) {
+                if (id !== run) return;
+                await Voice.say(s, 0.85);
+                if (id !== run) return;
+                await sleep(250);
+            }
+        }
+
+        // namesOnly: read the notes aloud without playing.
+        async function start({ phrases, selected, barBeats, namesOnly }) {
+            stop();
+            const id = ++run;
+            playing = true;
+            UI.playState();
+            // Called synchronously inside the tap so iOS allows later speech.
+            const intro = Voice.say(namesOnly || settings.level !== 'solo' ? 'Luister.' : 'Speel mee met de tik.');
+            // Unlock audio before any await: iOS only allows it during the tap itself.
+            const unlocked = Sound.unlock();
+            // Not awaited: a slow or refused wake lock must never block playback.
+            navigator.wakeLock?.request('screen').then(lock => {
+                if (id === run) wakeLock = lock; else lock.release();
+            }).catch(() => {});
+            await unlocked;
+            await intro;
+            if (id !== run) return;
+
+            const list = selected === null ? phrases : [phrases[selected]];
+            do {
+                if (settings.level === 'solo' && !namesOnly) {
+                    UI.showNotes();
+                    await playRange(id, list.flatMap(p => p.notes), list[0].start, list.at(-1).end, barBeats);
+                } else {
+                    for (const p of list) {
+                        await announce(id, p, phrases.indexOf(p) + 1, barBeats);
+                        if (id !== run) return;
+                        if (namesOnly) continue;
+                        if (settings.level === 'play') await Voice.say('Nu jij.');
+                        if (id !== run) return;
+                        await playRange(id, p.notes, p.start, p.end, barBeats);
+                        if (id !== run) return;
+                        await sleep(500);
+                    }
+                }
+                if (id !== run) return;
+            } while (settings.repeat && !namesOnly);
+            stop();
+            Voice.say('Klaar.');
+        }
+
+        function stop() {
+            if (!playing) return;
+            run++;
+            playing = false;
+            anchor = null;
+            Voice.stop();
+            Sound.silence();
+            wakeLock?.release().catch(() => {});
+            wakeLock = null;
+            UI.playState();
+        }
+        return { start, stop, setBpm, isPlaying: () => playing };
+    })();
+
+    // ==================== Practice screen ====================
+    let song = null;
+    let phrases = [];
+    let selected = 0; // phrase index, or null for the whole song
+
+    const UI = {
+        status: text => { $('status').textContent = text; },
+        showNotes() { this.showPhrase(...(selected === null ? phrases : [phrases[selected]])); },
+        showPhrase(...list) {
+            const box = $('notes');
+            box.textContent = '';
+            list.filter(Boolean).forEach((p, i) => {
+                if (i) box.append(Object.assign(document.createElement('span'), { className: 'break' }));
+                for (const n of p.notes) {
+                    const el = document.createElement('span');
+                    el.append(n.label);
+                    if (n.beats !== n.defaultBeats) {
+                        const len = document.createElement('small');
+                        len.textContent = ' ' + Music.lengthLabel(n.beats);
+                        len.setAttribute('aria-label', Music.lengthWords(n.beats));
+                        el.append(len);
+                    }
+                    n.el = el;
+                    box.append(el, ' ');
+                }
+            });
+        },
+        highlight(note) {
+            document.querySelectorAll('#notes .now').forEach(e => e.classList.remove('now'));
+            if (note && note.el) {
+                note.el.classList.add('now');
+                if (selected === null) note.el.scrollIntoView({ block: 'nearest' });
+            }
+        },
+        playState() {
+            const on = Player.isPlaying();
+            $('start').textContent = on ? 'Stop' : 'Start';
+            $('start').classList.toggle('playing', on);
+            if (on) $('songTitle').scrollIntoView({ block: 'start' });
+            else { this.showNotes(); this.idle(); }
+        },
+        idle() {
+            this.status(phrases.length ? 'Volgende noten' : settings.hand === 'left'
+                ? 'Dit liedje heeft nog geen akkoorden.' : 'Dit liedje heeft nog geen melodie.');
+        }
+    };
+
+    const press = (el, on) => el.setAttribute('aria-pressed', on);
+    const phraseName = () => !phrases.length ? 'Geen stukjes'
+        : selected === null ? `Hele liedje, ${phrases.length} stukjes` : `Stukje ${selected + 1} van ${phrases.length}`;
+
+    function render() {
+        $('songTitle').textContent = song.title;
+        $('phraseLabel').textContent = phraseName();
+        $('bpm').textContent = settings.bpm;
+        press($('wholeSong'), selected === null);
+        press($('repeat'), settings.repeat);
+        press($('metronome'), settings.metronome);
+        press($('speakButtons'), settings.speakButtons);
+        document.querySelectorAll('[data-hand]').forEach(b => press(b, b.dataset.hand === settings.hand));
+        document.querySelectorAll('[data-level]').forEach(b => press(b, b.dataset.level === settings.level));
+        if (!Player.isPlaying()) { UI.showNotes(); UI.idle(); }
+    }
+
+    function loadSong(id) {
+        song = allSongs().find(s => s.id === id) || BUILT_IN[0];
+        settings.songId = song.id;
+        loadPart();
+    }
+    function loadPart() {
+        const part = settings.hand === 'left' ? 'chords' : 'melody';
+        phrases = Music.parse(song[part], part, song.beats).phrases;
+        selected = 0;
+        saveSettings();
+        render();
+    }
+
+    function begin(namesOnly) {
+        if (!phrases.length) { UI.idle(); Voice.say($('status').textContent); return; }
+        Player.start({ phrases, selected, barBeats: song.beats, namesOnly });
+    }
+    function toggleStart() {
+        if (Player.isPlaying()) { Player.stop(); feedback('Gestopt.'); }
+        else begin(false);
+    }
+    function movePhrase(step) {
+        Player.stop();
+        if (!phrases.length) return feedback('Geen stukjes.');
+        const from = selected === null ? (step > 0 ? -1 : phrases.length) : selected;
+        const to = from + step;
+        if (to < 0) return feedback('Dit is het eerste stukje.');
+        if (to >= phrases.length) return feedback('Dit is het laatste stukje.');
+        selected = to;
+        render();
+        feedback(`Stukje ${to + 1}.`);
+    }
+    function changeTempo(step) {
+        const bpm = Math.min(200, Math.max(30, settings.bpm + step));
+        Player.setBpm(bpm);
+        saveSettings();
+        render();
+        // While playing, the metronome itself is the feedback.
+        if (!Player.isPlaying()) feedback(`Tempo ${bpm}`);
+    }
+
+    $('start').onclick = toggleStart;
+    $('hear').onclick = () => begin(true);
+    $('prevPhrase').onclick = () => movePhrase(-1);
+    $('nextPhrase').onclick = () => movePhrase(1);
+    $('slower').onclick = () => changeTempo(-5);
+    $('faster').onclick = () => changeTempo(5);
+    $('wholeSong').onclick = () => {
+        Player.stop();
+        selected = selected === null ? 0 : null;
+        render();
+        feedback(selected === null ? 'Hele liedje.' : 'Stukje 1.');
+    };
+    function toggleSetting(key, name) {
+        settings[key] = !settings[key];
+        saveSettings();
+        render();
+        if (!Player.isPlaying()) feedback(`${name} ${settings[key] ? 'aan' : 'uit'}.`);
+    }
+    $('repeat').onclick = () => toggleSetting('repeat', 'Herhalen');
+    $('metronome').onclick = () => toggleSetting('metronome', 'Metronoom');
+    $('speakButtons').onclick = () => toggleSetting('speakButtons', 'Knoppen uitspreken');
+
+    document.querySelectorAll('[data-hand]').forEach(b => b.onclick = () => {
+        Player.stop();
+        settings.hand = b.dataset.hand;
+        loadPart();
+        feedback(settings.hand === 'left' ? 'Linkerhand, akkoorden.' : 'Rechterhand, melodie.');
+    });
+    const LEVEL_HELP = {
+        listen: 'Luisteren. Ik lees de noten voor en speel ze.',
+        play: 'Meespelen. Ik lees de noten voor, daarna speel jij met de tik.',
+        solo: 'Zelfstandig. Je hoort alleen de tik en het nummer van de maat.'
+    };
+    document.querySelectorAll('[data-level]').forEach(b => b.onclick = () => {
+        Player.stop();
+        settings.level = b.dataset.level;
+        saveSettings();
+        render();
+        feedback(LEVEL_HELP[settings.level]);
+    });
+
+    // ==================== Navigation ====================
+    function show(id) {
+        Player.stop();
+        document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+        window.scrollTo(0, 0);
+        document.querySelector(`#${id} h1`).focus({ preventScroll: true });
+    }
+
+    // ==================== Song list ====================
+    const isOwn = s => ownSongs.some(o => o.id === s.id);
+    function openSongs() {
+        const list = $('songList');
+        list.textContent = '';
+        for (const s of allSongs()) {
+            const b = document.createElement('button');
+            b.textContent = s.title;
+            press(b, s.id === song.id);
+            b.onclick = () => { loadSong(s.id); show('practice'); feedback(s.title); };
+            list.append(b);
+        }
+        $('editSong').textContent = isOwn(song) ? `${song.title} aanpassen` : `Kopie van ${song.title} aanpassen`;
+        show('songs');
+    }
+    $('openSongs').onclick = () => { openSongs(); feedback('Kies een liedje.'); };
+    $('songsBack').onclick = () => { show('practice'); feedback('Terug.'); };
+    $('newSong').onclick = () => openEditor({ id: null, title: '', beats: 4, melody: '', chords: '' });
+    $('editSong').onclick = () => openEditor(isOwn(song) ? { ...song } : { ...song, id: null, title: song.title + ' (kopie)' });
+
+    // ==================== Editor ====================
+    let draft = null, original = '', part = 'melody';
+    let padLength = null, padMods = {};
+    let armed = null; // button that needs a second press to confirm
+
+    const PARTS = {
+        melody: {
+            label: 'Melodie in letters',
+            hint: 'Eén regel is één stukje. C is één tel, C2 is twee tellen, C0.5 is een halve tel. C+ is hoog, C_ is laag. R is rust.',
+            lengths: [[0.5, '½', 'halve tel'], [1, '1', 'één tel'], [2, '2', 'twee tellen'], [3, '3', 'drie tellen'], [4, '4', 'vier tellen']],
+            modsLegend: 'Voor de volgende noot',
+            mods: [['acc', '#', 'Kruis'], ['acc', 'b', 'Mol'], ['oct', '+', 'Hoog'], ['oct', '_', 'Laag']],
+            padLegend: 'Noten',
+            build: (l, len, m) => l + (m.acc || '') + (m.oct || '') + (len === 1 ? '' : len),
+            rest: len => 'R' + (len === 1 ? '' : len)
+        },
+        chords: {
+            label: 'Akkoorden in letters',
+            hint: 'Eén regel is één stukje. C duurt een hele maat, C:2 duurt twee tellen. Am is mineur, G7 is een septiemakkoord. R is rust.',
+            lengths: [[0, 'Maat', 'hele maat'], [1, '1', 'één tel'], [2, '2', 'twee tellen'], [3, '3', 'drie tellen']],
+            modsLegend: 'Voor het volgende akkoord',
+            mods: [['acc', '#', 'Kruis'], ['acc', 'b', 'Mol'], ['q', 'm', 'Mineur'], ['q', '7', 'Zeven']],
+            padLegend: 'Akkoorden',
+            build: (l, len, m) => l + (m.acc || '') + (m.q || '') + (len ? ':' + len : ''),
+            rest: len => 'R' + (len ? ':' + len : '')
+        }
+    };
+
+    function openEditor(source) {
+        draft = source;
+        original = JSON.stringify(draft);
+        $('titleInput').value = draft.title;
+        $('deleteSong').hidden = !draft.id;
+        setPart('melody');
+        renderBeats();
+        disarm();
+        show('editor');
+        feedback('Liedje invoeren.');
+    }
+    function renderBeats() {
+        document.querySelectorAll('[data-beats]').forEach(b => press(b, +b.dataset.beats === draft.beats));
+    }
+    function addButton(box, text, onclick, label) {
+        const b = document.createElement('button');
+        b.textContent = text;
+        if (label) b.setAttribute('aria-label', label);
+        b.onclick = onclick;
+        box.append(b);
+        return b;
+    }
+    function setPart(name) {
+        part = name;
+        const p = PARTS[part];
+        padMods = {};
+        padLength = part === 'melody' ? 1 : 0;
+        document.querySelectorAll('[data-part]').forEach(b => press(b, b.dataset.part === part));
+        $('partLabel').textContent = p.label;
+        $('partHint').textContent = p.hint;
+        $('modsLegend').textContent = p.modsLegend;
+        $('padLegend').textContent = p.padLegend;
+        $('partText').value = draft[part];
+        $('partError').textContent = '';
+
+        $('lengths').textContent = '';
+        for (const [value, text, spoken] of p.lengths) {
+            const b = addButton($('lengths'), text, () => {
+                padLength = value;
+                refreshPad();
+                feedback(spoken);
+            }, spoken);
+            b.dataset.length = value;
+        }
+        $('mods').textContent = '';
+        for (const [group, value, text] of p.mods) {
+            const b = addButton($('mods'), text, () => {
+                padMods[group] = padMods[group] === value ? null : value;
+                refreshPad();
+                feedback(text + (padMods[group] ? '' : ' uit'));
+            });
+            b.dataset.group = group;
+            b.dataset.value = value;
+        }
+        $('pad').textContent = '';
+        for (const l of 'CDEFGAB') addButton($('pad'), l, () => addToken(PARTS[part].build(l, padLength, padMods))).classList.add('big');
+        addButton($('pad'), 'Rust', () => addToken(PARTS[part].rest(padLength)));
+        refreshPad();
+    }
+    function refreshPad() {
+        $('lengths').querySelectorAll('button').forEach(b => press(b, +b.dataset.length === padLength));
+        $('mods').querySelectorAll('button').forEach(b => press(b, padMods[b.dataset.group] === b.dataset.value));
+    }
+    function setText(text) {
+        draft[part] = text;
+        $('partText').value = text;
+        $('partText').scrollTop = $('partText').scrollHeight;
+        $('partError').textContent = '';
+    }
+    async function addToken(token) {
+        const text = draft[part];
+        setText(text + (!text || /\s$/.test(text) ? '' : ' ') + token);
+        padMods = {};
+        refreshPad();
+        const note = Music.parse(token, part, draft.beats).phrases[0].notes[0];
+        Voice.say(note.say, 1.1);
+        await Sound.unlock();
+        Sound.notes(note.pitches, Sound.now() + 0.02, 0.7);
+    }
+
+    document.querySelectorAll('[data-beats]').forEach(b => b.onclick = () => {
+        draft.beats = +b.dataset.beats;
+        renderBeats();
+        feedback(`${draft.beats} tellen per maat.`);
+    });
+    document.querySelectorAll('[data-part]').forEach(b => b.onclick = () => {
+        setPart(b.dataset.part);
+        feedback(PARTS[part].label);
+    });
+    $('titleInput').oninput = e => { draft.title = e.target.value; };
+    $('partText').oninput = e => { draft[part] = e.target.value; $('partError').textContent = ''; };
+    $('newLine').onclick = () => {
+        if (draft[part].trim() && !draft[part].endsWith('\n')) setText(draft[part].trimEnd() + '\n');
+        feedback('Nieuw stukje.');
+    };
+    $('undo').onclick = () => {
+        const text = draft[part];
+        if (!text.trim()) { setText(''); return feedback('Er staat niets meer.'); }
+        if (/\n\s*$/.test(text)) { setText(text.trimEnd()); return feedback('Nieuw stukje gewist.'); }
+        const { last, phrases: found } = Music.parse(text, part, draft.beats);
+        const tail = last === null ? '' : text.slice(last);
+        // Only drop a parsed note when it really is the last thing in the text.
+        if (last !== null && !Music.parse(tail, part, draft.beats).errors.length) {
+            setText(text.slice(0, last).replace(/[ \t]+$/, ''));
+            feedback(found.at(-1).notes.at(-1).say + ' gewist.');
+        } else {
+            setText(text.trimEnd().replace(/\S+$/, '').replace(/[ \t]+$/, ''));
+            feedback('Laatste gewist.');
+        }
+    };
+    $('hearPart').onclick = () => {
+        const { phrases: found, errors } = Music.parse(draft[part], part, draft.beats);
+        $('partError').textContent = errors.join(' ');
+        if (!found.length && !errors.length) return Voice.say('Er staat nog niets.');
+        Voice.say([...errors, ...found.map((p, i) => `Stukje ${i + 1}. ` + Music.sentences(p, draft.beats).join(' '))].join(' '), 0.9);
+    };
+
+    function disarm() {
+        if (armed) armed.el.textContent = armed.text;
+        armed = null;
+    }
+    // Returns true on the second press; the first press asks for confirmation.
+    function confirmed(el, question) {
+        if (armed && armed.el === el) { disarm(); return true; }
+        disarm();
+        armed = { el, text: el.textContent };
+        el.textContent = question;
+        feedback(question);
+        return false;
+    }
+    $('editor').addEventListener('click', e => {
+        if (armed && e.target !== armed.el) disarm();
+    }, true);
+
+    $('save').onclick = () => {
+        for (const name of ['melody', 'chords']) {
+            const { errors } = Music.parse(draft[name], name, draft.beats);
+            if (errors.length) {
+                setPart(name);
+                $('partError').textContent = errors.join(' ');
+                $('partText').focus();
+                return feedback('Niet opgeslagen. ' + errors[0]);
+            }
+        }
+        if (!draft.melody.trim() && !draft.chords.trim()) return feedback('Voer eerst noten of akkoorden in.');
+        const saved = { ...draft, id: draft.id || 'eigen-' + Date.now(), title: draft.title.trim() || 'Liedje zonder naam' };
+        const next = draft.id ? ownSongs.map(s => s.id === saved.id ? saved : s) : [saved, ...ownSongs];
+        if (!Store.write('songs', next)) {
+            $('partError').textContent = 'Opslaan is niet gelukt op dit apparaat.';
+            return feedback('Opslaan is niet gelukt.');
+        }
+        ownSongs = next;
+        if (!saved.melody.trim()) settings.hand = 'left';
+        else if (!saved.chords.trim()) settings.hand = 'right';
+        loadSong(saved.id);
+        show('practice');
+        feedback(`${saved.title} is opgeslagen.`);
+    };
+    $('cancelEdit').onclick = e => {
+        if (JSON.stringify(draft) !== original && !confirmed(e.currentTarget, 'Wijzigingen weggooien? Druk nog een keer.')) return;
+        openSongs();
+        feedback('Kies een liedje.');
+    };
+    $('deleteSong').onclick = e => {
+        if (!confirmed(e.currentTarget, 'Echt verwijderen? Druk nog een keer.')) return;
+        ownSongs = ownSongs.filter(s => s.id !== draft.id);
+        Store.write('songs', ownSongs);
+        loadSong(null);
+        openSongs();
+        feedback('Liedje verwijderd.');
+    };
+
+    // ==================== Keyboard and lifecycle ====================
+    document.addEventListener('keydown', e => {
+        if (!$('practice').classList.contains('active') || e.ctrlKey || e.metaKey || e.altKey) return;
+        const onButton = e.target.closest('button');
+        const action = {
+            ' ': () => !onButton && !e.repeat && toggleStart(),
+            ArrowLeft: () => movePhrase(-1),
+            ArrowRight: () => movePhrase(1),
+            '+': () => changeTempo(5),
+            '=': () => changeTempo(5),
+            '-': () => changeTempo(-5)
+        }[e.key];
+        if (action && action() !== false) e.preventDefault();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { Player.stop(); Voice.stop(); }
+    });
+
+    loadSong(settings.songId);
+})();
+</script>
+</body>
+</html>
