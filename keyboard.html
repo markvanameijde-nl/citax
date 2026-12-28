@@ -189,6 +189,7 @@
         <button id="metronome">Metronoom</button>
         <button id="speakButtons">Knoppen uitspreken</button>
         <button id="soundTest">Stem en tik testen</button>
+        <button id="otherTick">Geen tik? Andere tik proberen</button>
         <p id="testResult" role="status"></p>
     </div>
 
@@ -294,8 +295,8 @@
         }
         const lengthLabel = n => String(n).replace(/^0\.5$/, '½').replace(/\.5$/, '½');
 
-        // Names are spoken as plain capital letters. Do not spell them out ("cee",
-        // "gee"): Dutch voices may pronounce those as English words.
+        // Names are spoken as plain lowercase letters. Capitals make some voices say
+        // "hoofdletter"; spelled-out names ("cee", "gee") may sound English.
         function noteFrom(m) {
             const beats = m[5] ? toLength(m[5]) : 1;
             if (m[4]) return { beats, pitches: [], say: 'rust', label: 'rust', defaultBeats: 1 };
@@ -305,7 +306,7 @@
             return {
                 beats, defaultBeats: 1,
                 pitches: [60 + SEMITONES[letter] + acc + 12 * oct],
-                say: ['lage ', '', 'hoge '][oct + 1] + letter + ['', ' kruis', ' mol'].at(acc),
+                say: ['lage ', '', 'hoge '][oct + 1] + letter.toLowerCase() + ['', ' kruis', ' mol'].at(acc),
                 label: letter + ['', '♯', '♭'].at(acc) + ['', ' hoog', ' laag'].at(oct)
             };
         }
@@ -320,7 +321,7 @@
             return {
                 beats, defaultBeats: barBeats,
                 pitches: q.steps.map(s => root + s),
-                say: letter + ['', ' kruis', ' mol'].at(acc) + q.say,
+                say: letter.toLowerCase() + ['', ' kruis', ' mol'].at(acc) + q.say,
                 label: letter + ['', '♯', '♭'].at(acc) + (m[3] || '')
             };
         }
@@ -416,7 +417,7 @@
 
     const settings = Object.assign({
         songId: 'eerste', hand: 'right', level: 'listen', bpm: 60,
-        metronome: true, repeat: false, speakButtons: true
+        metronome: true, repeat: false, speakButtons: true, tickMode: 0
     }, Store.read('settings', {}));
     const saveSettings = () => Store.write('settings', settings);
 
@@ -473,25 +474,62 @@
     const Sound = (() => {
         let ctx = null, out = null, offset = null, mediaUnlock = null;
 
-        function silentWav() {
-            const n = 4000, v = new DataView(new ArrayBuffer(44 + n));
+        // Phones differ in how they mix page audio with speech, so the metronome has
+        // three output routes. The user can switch when the tick is inaudible.
+        // 0: Web Audio, own session (also plays with the iPhone silent switch on)
+        // 1: Web Audio, mixed with other sound such as speech
+        // 2: short sound files through media elements
+        const MODES = 3;
+        const SESSION = ['playback', 'ambient', 'auto'];
+        const RATE = 22050;
+        let tickPlayers = null, nextPlayer = 0;
+        let lastCheck = null; // { ctx, real }: detects a context that stands still
+
+        function wavUrl(samples) {
+            const n = samples.length, v = new DataView(new ArrayBuffer(44 + n));
             const str = (at, t) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
             str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVEfmt ');
             v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-            v.setUint32(24, 8000, true); v.setUint32(28, 8000, true);
+            v.setUint32(24, RATE, true); v.setUint32(28, RATE, true);
             v.setUint16(32, 1, true); v.setUint16(34, 8, true);
             str(36, 'data'); v.setUint32(40, n, true);
-            for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+            samples.forEach((x, i) => v.setUint8(44 + i, 128 + Math.round(127 * x)));
             return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
+        }
+        const silentWav = () => wavUrl(new Array(RATE / 2).fill(0));
+        const tickWav = (freq, gain) => wavUrl(Array.from({ length: Math.round(RATE * 0.08) }, (_, i) =>
+            gain * Math.sign(Math.sin(2 * Math.PI * freq * i / RATE)) * Math.exp(-i / RATE * 25)));
+
+        // Media elements may only play later if each one was started during a tap.
+        function unlockTickPlayers() {
+            if (tickPlayers) return;
+            const make = url => {
+                const el = new Audio(url);
+                el.preload = 'auto';
+                el.muted = true;
+                const reset = () => { el.pause(); el.currentTime = 0; el.muted = false; };
+                el.play().then(reset, reset);
+                return el;
+            };
+            const high = tickWav(1600, 0.9), low = tickWav(1000, 0.6);
+            tickPlayers = { high: [make(high), make(high)], low: [make(low), make(low)] };
+        }
+        function playTickFile(accent, t) {
+            if (!tickPlayers) return;
+            const el = tickPlayers[accent ? 'high' : 'low'][nextPlayer++ % 2];
+            const owner = out;
+            setTimeout(() => {
+                if (out !== owner) return; // stopped in the meantime
+                el.currentTime = 0;
+                el.play().catch(() => {});
+            }, Math.max(0, (t - now()) * 1000));
         }
 
         // Must be called from a tap or key press (browser autoplay rules).
         async function unlock() {
-            if (!ctx) {
-                // Lets iPhones play sound even with the mute switch on.
-                try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
-                ctx = new (window.AudioContext || window.webkitAudioContext)();
-            }
+            try { if (navigator.audioSession) navigator.audioSession.type = SESSION[settings.tickMode]; } catch {}
+            unlockTickPlayers();
+            if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
             // Older iPhones: a silent media element moves Web Audio off the ringer
             // channel, so the metronome is not muted by the silent switch.
             if (!navigator.audioSession && /iPhone|iPad|Macintosh/.test(navigator.userAgent)) {
@@ -520,6 +558,17 @@
                 ctx.resume().catch(() => {});
                 return null;
             }
+            // iOS can report "running" while the audio clock stands still.
+            const real = now();
+            if (!lastCheck || real - lastCheck.real > 0.3) {
+                const stalled = lastCheck && ctx.currentTime === lastCheck.ctx;
+                lastCheck = { ctx: ctx.currentTime, real };
+                if (stalled) {
+                    offset = null;
+                    ctx.resume().catch(() => {});
+                    return null;
+                }
+            }
             const measured = ctx.currentTime - now();
             if (offset === null || Math.abs(measured - offset) > 0.08) offset = measured;
             return Math.max(ctx.currentTime, t + offset);
@@ -547,15 +596,16 @@
             }
         }
         function tick(accent, t) {
-            const at = audioTime(t);
-            if (at !== null) osc('square', accent ? 1600 : 1000, accent ? 0.6 : 0.4, at, 0.08);
+            const at = settings.tickMode === 2 ? null : audioTime(t);
+            if (at === null) playTickFile(accent, t);
+            else osc('square', accent ? 1600 : 1000, accent ? 0.6 : 0.4, at, 0.08);
         }
         function silence() {
             if (out) { out.disconnect(); out = null; }
-            offset = null;
+            offset = lastCheck = null;
             mediaUnlock?.pause();
         }
-        return { unlock, notes, tick, silence, now, isRunning: () => !!ctx && ctx.state === 'running' };
+        return { unlock, notes, tick, silence, now, MODES, state: () => ctx ? ctx.state : 'none' };
     })();
 
     // ==================== Player ====================
@@ -874,21 +924,34 @@
     $('metronome').onclick = () => toggleSetting('metronome', 'Metronoom');
     $('speakButtons').onclick = () => toggleSetting('speakButtons', 'Knoppen uitspreken');
 
-    // Checks both sound paths and shows the result as text the user can pass on.
-    $('soundTest').onclick = async () => {
+    // Counts and ticks at the same time, exactly like an exercise does, and shows
+    // the result as text the user can pass on.
+    let testRun = 0;
+    async function testSound() {
         Player.stop();
+        const id = ++testRun;
+        const active = () => id === testRun && !Player.isPlaying();
         const unlocked = Sound.unlock();
         $('testResult').textContent = 'Bezig met testen.';
-        const spoken = Voice.say('Dit is de stem. Nu volgen vier tikken.');
+        const intro = Voice.say(`Tik ${settings.tickMode + 1}.`);
         await unlocked;
-        await spoken;
-        const start = Sound.now() + 0.2;
-        for (let i = 0; i < 4; i++) {
-            if (Player.isPlaying()) return;
-            Sound.tick(i === 0, start + i * 0.6);
-            await new Promise(done => setTimeout(done, 600));
+        await intro;
+        const states = new Set();
+        const start = Sound.now() + 0.3;
+        for (const [i, word] of ['een', 'twee', 'drie', 'vier', '', '', '', ''].entries()) {
+            await new Promise(done => setTimeout(done, Math.max(0, (start + i - 0.1 - Sound.now()) * 1000)));
+            if (!active()) return;
+            Sound.tick(i % 4 === 0, start + i);
+            if (word) Voice.say(word, 1.25);
+            states.add(Sound.state());
         }
-        $('testResult').textContent = `${Voice.describe()} Tik: ${Sound.isRunning() ? 'geluid staat aan' : 'geblokkeerd door de browser'}.`;
+        $('testResult').textContent = `Tik ${settings.tickMode + 1} van ${Sound.MODES}, geluid: ${[...states].join(', ')}. ${Voice.describe()}`;
+    }
+    $('soundTest').onclick = testSound;
+    $('otherTick').onclick = () => {
+        settings.tickMode = (settings.tickMode + 1) % Sound.MODES;
+        saveSettings();
+        testSound();
     };
 
     document.querySelectorAll('[data-hand]').forEach(b => b.onclick = () => {
