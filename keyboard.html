@@ -102,6 +102,7 @@
         #notes span { padding: 0 8px; border-radius: 12px; }
         #notes span.now { background: #ffd84a; color: #14142a; }
         #notes small { font-size: 0.45em; font-weight: 700; }
+        #notes strong { flex-basis: 100%; font-size: 1.375rem; color: #dcdcf5; }
         #notes .break { flex-basis: 100%; height: 0; padding: 0; }
 
         #tempo { grid-template-columns: 1fr 1.3fr 1fr; grid-auto-flow: row; align-items: center; text-align: center; }
@@ -163,6 +164,7 @@
             <button data-hand="left">Links: akkoorden</button>
             <button data-hand="right">Rechts: melodie</button>
         </div>
+        <button data-hand="both" style="width:100%;margin-top:12px">Beide handen samen</button>
     </fieldset>
 
     <fieldset>
@@ -534,10 +536,10 @@
             o.start(at);
             o.stop(at + dur + 0.02);
         }
-        function notes(pitches, t, dur) {
+        function notes(pitches, t, dur, volume = 1) {
             const at = audioTime(t);
             if (at === null) return;
-            const gain = 0.3 / Math.sqrt(pitches.length || 1);
+            const gain = 0.3 * volume / Math.sqrt(pitches.length || 1);
             for (const p of pitches) {
                 const f = 440 * 2 ** ((p - 69) / 12);
                 osc('triangle', f, gain, at, dur);
@@ -601,9 +603,9 @@
             }
             for (const n of notes) {
                 if (level === 'listen') {
-                    audio.push({ beat: n.at, go: t => Sound.notes(n.pitches, t, n.beats * spb() * 0.95) });
+                    audio.push({ beat: n.at, go: t => Sound.notes(n.pitches, t, n.beats * spb() * 0.95, n.backing ? 0.6 : 1) });
                 }
-                speech.push({ beat: n.at, note: n, say: names ? () => nameWithLength(n) : level === 'listen' ? n.say : null });
+                speech.push({ beat: n.at, note: n, say: names ? () => nameWithLength(n) : level === 'listen' && !n.backing ? n.say : null });
             }
             const byBeat = (a, b) => a.beat - b.beat;
             audio.sort(byBeat);
@@ -649,7 +651,16 @@
             UI.status('Luister naar de noten');
             await Voice.say(`Stukje ${number}.`);
             if (id !== run) return;
-            await playRange(id, phrase.notes, phrase.start, phrase.end, barBeats, 'names');
+            // Two names cannot be spoken at once, so each hand gets its own turn.
+            const left = phrase.notes.filter(n => n.backing);
+            const right = phrase.notes.filter(n => !n.backing);
+            if (left.length) await Voice.say('Rechterhand.');
+            if (id !== run) return;
+            await playRange(id, right, phrase.start, phrase.end, barBeats, 'names');
+            if (id !== run || !left.length) return;
+            await Voice.say('Linkerhand.');
+            if (id !== run) return;
+            await playRange(id, left, phrase.start, phrase.end, barBeats, 'names');
         }
 
         // namesOnly: read the notes aloud without playing.
@@ -680,7 +691,7 @@
                         await announce(id, p, phrases.indexOf(p) + 1, barBeats);
                         if (id !== run) return;
                         if (namesOnly) continue;
-                        if (settings.level === 'play') await Voice.say('Nu jij.');
+                        if (settings.level === 'play') await Voice.say(settings.hand === 'both' ? 'Nu jij, met beide handen.' : 'Nu jij.');
                         if (id !== run) return;
                         await playRange(id, p.notes, p.start, p.end, barBeats);
                         if (id !== run) return;
@@ -720,7 +731,13 @@
             box.textContent = '';
             list.filter(Boolean).forEach((p, i) => {
                 if (i) box.append(Object.assign(document.createElement('span'), { className: 'break' }));
-                for (const n of p.notes) {
+                const both = p.notes.some(n => n.backing);
+                p.notes.forEach((n, j) => {
+                    if (both && (j === 0 || n.backing !== p.notes[j - 1].backing)) {
+                        const hand = document.createElement('strong');
+                        hand.textContent = n.backing ? 'Links' : 'Rechts';
+                        box.append(hand);
+                    }
                     const el = document.createElement('span');
                     el.append(n.label);
                     if (n.beats !== n.defaultBeats) {
@@ -731,13 +748,17 @@
                     }
                     n.el = el;
                     box.append(el, ' ');
-                }
+                });
             });
         },
         highlight(note) {
-            document.querySelectorAll('#notes .now').forEach(e => e.classList.remove('now'));
+            // Each hand keeps its own highlight: a chord lasts while the melody moves on.
+            document.querySelectorAll('#notes .now').forEach(e => {
+                if (!note || e.classList.contains('left') === !!note.backing) e.classList.remove('now');
+            });
             if (note && note.el) {
                 note.el.classList.add('now');
+                note.el.classList.toggle('left', !!note.backing);
                 if (selected === null) note.el.scrollIntoView({ block: 'nearest' });
             }
         },
@@ -749,7 +770,8 @@
             else { this.showNotes(); this.idle(); }
         },
         idle() {
-            this.status(phrases.length ? 'Volgende noten' : settings.hand === 'left'
+            const noChords = settings.hand === 'left' || (settings.hand === 'both' && song.melody.trim());
+            this.status(phrases.length ? 'Volgende noten' : noChords
                 ? 'Dit liedje heeft nog geen akkoorden.' : 'Dit liedje heeft nog geen melodie.');
         }
     };
@@ -776,10 +798,28 @@
         settings.songId = song.id;
         loadPart();
     }
-    function loadPart() {
-        const part = settings.hand === 'left' ? 'chords' : 'melody';
-        phrases = Music.parse(song[part], part, song.beats).phrases;
-        selected = 0;
+    // Combines both hands per melody phrase; chords are marked as "backing".
+    function bothHands(melody, chords) {
+        const all = chords.flatMap(p => p.notes);
+        if (!melody.length || !all.length) return [];
+        const songEnd = Math.max(melody.at(-1).end, chords.at(-1).end);
+        return melody.map((p, i) => {
+            const end = i === melody.length - 1 ? songEnd : p.end;
+            const backing = all.filter(c => c.at < end && c.at + c.beats > p.start).map(c => {
+                // A chord that crosses a phrase boundary is cut to fit this phrase.
+                const at = Math.max(c.at, p.start);
+                return { ...c, at, beats: Math.min(c.at + c.beats, end) - at, backing: true };
+            });
+            return { start: p.start, end, notes: [...p.notes, ...backing] };
+        });
+    }
+    // keepPhrase: stay on the same phrase when only the hand changes.
+    function loadPart(keepPhrase = false) {
+        const get = part => Music.parse(song[part], part, song.beats).phrases;
+        phrases = settings.hand === 'both' ? bothHands(get('melody'), get('chords'))
+            : get(settings.hand === 'left' ? 'chords' : 'melody');
+        if (!keepPhrase) selected = 0;
+        else if (selected !== null) selected = Math.max(0, Math.min(selected, phrases.length - 1));
         saveSettings();
         render();
     }
@@ -854,8 +894,8 @@
     document.querySelectorAll('[data-hand]').forEach(b => b.onclick = () => {
         Player.stop();
         settings.hand = b.dataset.hand;
-        loadPart();
-        feedback(settings.hand === 'left' ? 'Linkerhand, akkoorden.' : 'Rechterhand, melodie.');
+        loadPart(true);
+        feedback({ left: 'Linkerhand, akkoorden.', right: 'Rechterhand, melodie.', both: 'Beide handen samen.' }[settings.hand]);
     });
     const LEVEL_HELP = {
         listen: 'Luisteren. Ik lees de noten voor en speel ze.',
