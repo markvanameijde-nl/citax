@@ -137,7 +137,7 @@
 <main class="screen active" id="practice">
     <button id="openSongs">Ander liedje kiezen</button>
     <h1 id="songTitle" tabindex="-1"></h1>
-    <p id="voiceWarning" class="error" hidden>Er is geen Nederlandse stem gevonden op dit apparaat. Installeer een Nederlandse stem in de instellingen van je telefoon of computer.</p>
+    <p id="voiceWarning" class="error" hidden>Er is geen Nederlandse stem gevonden op dit apparaat. Daardoor klinken de noten in een andere taal. Installeer een Nederlandse stem. Op iPhone: Instellingen, Toegankelijkheid, en zoek naar Stemmen. Op Android: zoek in Instellingen naar Tekst-naar-spraak en installeer Nederlands. Open daarna deze pagina opnieuw.</p>
 
     <section id="stage" aria-label="Noten">
         <p id="status"></p>
@@ -186,6 +186,8 @@
     <div class="stack">
         <button id="metronome">Metronoom</button>
         <button id="speakButtons">Knoppen uitspreken</button>
+        <button id="soundTest">Stem en tik testen</button>
+        <p id="testResult" role="status"></p>
     </div>
 
     <div class="dock"><button id="start">Start</button></div>
@@ -424,7 +426,10 @@
 
         function pick() {
             const voices = synth.getVoices();
-            voice = voices.find(v => /^nl[-_]NL/i.test(v.lang)) || voices.find(v => /^nl/i.test(v.lang)) || null;
+            const dutch = voices.filter(v => /^(nl|nld|dut)([-_]|$)/i.test(v.lang) || /nederlands|dutch/i.test(v.name));
+            // Voices stored on the device start faster than online ones.
+            const score = v => (/[-_]NL/i.test(v.lang) ? 2 : 0) + (v.localService ? 1 : 0);
+            voice = dutch.sort((a, b) => score(b) - score(a))[0] || null;
             $('voiceWarning').hidden = !voices.length || !!voice;
         }
         if (synth) {
@@ -437,6 +442,8 @@
         // Interrupts whatever is being said. Resolves when finished or cancelled.
         function say(text, rate = 0.95) {
             if (!synth || !text) return Promise.resolve();
+            // Some browsers load the voice list late and never announce it.
+            if (!voice) pick();
             if (synth.speaking || synth.pending) synth.cancel();
             return new Promise(resolve => {
                 const u = new SpeechSynthesisUtterance(text);
@@ -450,7 +457,11 @@
                 synth.speak(u);
             });
         }
-        return { say, stop: () => synth && synth.cancel() };
+        const describe = () => !synth ? 'Deze browser kan niet spreken.'
+            : voice ? `Stem: ${voice.name} (${voice.lang}).`
+            : synth.getVoices().length ? 'Er is geen Nederlandse stem gevonden.'
+            : 'De browser geeft geen lijst met stemmen.';
+        return { say, describe, stop: () => synth && synth.cancel() };
     })();
 
     // Spoken feedback for buttons; can be switched off for screen reader users.
@@ -458,7 +469,19 @@
 
     // ==================== Sound ====================
     const Sound = (() => {
-        let ctx = null, out = null;
+        let ctx = null, out = null, offset = null, mediaUnlock = null;
+
+        function silentWav() {
+            const n = 4000, v = new DataView(new ArrayBuffer(44 + n));
+            const str = (at, t) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+            str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVEfmt ');
+            v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+            v.setUint32(24, 8000, true); v.setUint32(28, 8000, true);
+            v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+            str(36, 'data'); v.setUint32(40, n, true);
+            for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+            return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
+        }
 
         // Must be called from a tap or key press (browser autoplay rules).
         async function unlock() {
@@ -467,6 +490,15 @@
                 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
                 ctx = new (window.AudioContext || window.webkitAudioContext)();
             }
+            // Older iPhones: a silent media element moves Web Audio off the ringer
+            // channel, so the metronome is not muted by the silent switch.
+            if (!navigator.audioSession && /iPhone|iPad|Macintosh/.test(navigator.userAgent)) {
+                if (!mediaUnlock) {
+                    mediaUnlock = new Audio(silentWav());
+                    mediaUnlock.loop = true;
+                }
+                mediaUnlock.play().catch(() => {});
+            }
             if (!out) {
                 out = ctx.createGain();
                 out.connect(ctx.destination);
@@ -474,6 +506,21 @@
             if (ctx.state !== 'running') {
                 await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 800))]);
             }
+        }
+        // The player runs on the system clock, so speech continues even when the
+        // browser suspends audio (iOS does this around speech). Converts that
+        // clock to audio time, or returns null while audio is not running.
+        const now = () => performance.now() / 1000;
+        function audioTime(t) {
+            if (!ctx || !out) return null;
+            if (ctx.state !== 'running') {
+                offset = null;
+                ctx.resume().catch(() => {});
+                return null;
+            }
+            const measured = ctx.currentTime - now();
+            if (offset === null || Math.abs(measured - offset) > 0.08) offset = measured;
+            return Math.max(ctx.currentTime, t + offset);
         }
         function osc(type, freq, gain, at, dur) {
             const o = ctx.createOscillator(), g = ctx.createGain();
@@ -487,7 +534,9 @@
             o.start(at);
             o.stop(at + dur + 0.02);
         }
-        function notes(pitches, at, dur) {
+        function notes(pitches, t, dur) {
+            const at = audioTime(t);
+            if (at === null) return;
             const gain = 0.3 / Math.sqrt(pitches.length || 1);
             for (const p of pitches) {
                 const f = 440 * 2 ** ((p - 69) / 12);
@@ -495,11 +544,16 @@
                 osc('sine', f * 2, gain * 0.3, at, dur * 0.6);
             }
         }
-        const tick = (accent, at) => osc('square', accent ? 1600 : 1000, accent ? 0.22 : 0.13, at, 0.045);
+        function tick(accent, t) {
+            const at = audioTime(t);
+            if (at !== null) osc('square', accent ? 1600 : 1000, accent ? 0.6 : 0.4, at, 0.08);
+        }
         function silence() {
             if (out) { out.disconnect(); out = null; }
+            offset = null;
+            mediaUnlock?.pause();
         }
-        return { unlock, notes, tick, silence, now: () => ctx.currentTime };
+        return { unlock, notes, tick, silence, now, isRunning: () => !!ctx && ctx.state === 'running' };
     })();
 
     // ==================== Player ====================
@@ -510,7 +564,9 @@
         let run = 0, playing = false, wakeLock = null;
         let anchor = null;       // { beat, time }: maps beats to audio time
 
-        const spb = () => 60 / settings.bpm;
+        let minSpb = 0;          // lower limit so spoken names stay complete
+
+        const spb = () => Math.max(60 / settings.bpm, minSpb);
         const timeOf = beat => anchor.time + (beat - anchor.beat) * spb();
         const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -524,30 +580,37 @@
             } else settings.bpm = bpm;
         }
 
-        // Plays song beats [from, to) with a spoken count-in of at least one bar.
-        function playRange(id, notes, from, to, barBeats) {
-            const level = settings.level;
-            const first = (Math.floor(from / barBeats) - 1) * barBeats;
+        const COUNT = ['een', 'twee', 'drie', 'vier'];
+        // Rough time in seconds needed to say a name.
+        const nameTime = text => 0.25 + 0.06 * text.length;
+
+        // Plays song beats [from, to) in one of these modes:
+        // names: spoken names in tempo, no count-in and no tones
+        // listen / play / solo: starts with a spoken count-in of at least one bar
+        function playRange(id, notes, from, to, barBeats, level = settings.level) {
+            const names = level === 'names';
+            minSpb = names ? Math.max(...notes.map(n => nameTime(n.say) / n.beats)) : 0;
+            const first = names ? Math.ceil(from) : (Math.floor(from / barBeats) - 1) * barBeats;
             const audio = [], speech = [];
             for (let b = first; b < to; b++) {
                 const inBar = ((b % barBeats) + barBeats) % barBeats;
                 const countIn = b < from;
                 audio.push({ beat: b, go: t => (countIn || settings.metronome) && Sound.tick(inBar === 0, t) });
-                if (countIn) speech.push({ beat: b, say: String(inBar + 1) });
+                if (countIn) speech.push({ beat: b, say: COUNT[inBar] });
                 else if (level === 'solo' && inBar === 0 && b > from) speech.push({ beat: b, say: 'maat ' + (b / barBeats + 1) });
             }
             for (const n of notes) {
                 if (level === 'listen') {
                     audio.push({ beat: n.at, go: t => Sound.notes(n.pitches, t, n.beats * spb() * 0.95) });
                 }
-                speech.push({ beat: n.at, note: n, say: level === 'listen' ? n.say : null });
+                speech.push({ beat: n.at, note: n, say: names ? () => nameWithLength(n) : level === 'listen' ? n.say : null });
             }
             const byBeat = (a, b) => a.beat - b.beat;
             audio.sort(byBeat);
             speech.sort(byBeat);
 
-            anchor = { beat: first, time: Sound.now() + 0.25 };
-            UI.status('Tel mee');
+            anchor = { beat: names ? from : first, time: Sound.now() + 0.25 };
+            UI.status(names ? 'Luister naar de noten' : 'Tel mee');
             return new Promise(resolve => {
                 const timer = setInterval(() => {
                     if (id !== run) { clearInterval(timer); return resolve(); }
@@ -560,10 +623,10 @@
                         const e = speech.shift();
                         if (e.note) {
                             UI.highlight(e.note);
-                            UI.status(level === 'listen' ? 'Luister' : 'Nu spelen');
+                            if (!names) UI.status(level === 'listen' ? 'Luister' : 'Nu spelen');
                         }
-                        const tooFast = e.note && e.note.beats * spb() < MIN_NAME_GAP;
-                        if (e.say && !tooFast) Voice.say(e.say, 1.25);
+                        const tooFast = !names && e.note && e.note.beats * spb() < MIN_NAME_GAP;
+                        if (e.say && !tooFast) Voice.say(typeof e.say === 'function' ? e.say() : e.say, 1.25);
                     }
                     if (now >= timeOf(to)) {
                         clearInterval(timer);
@@ -574,17 +637,19 @@
             });
         }
 
+        // Adds "twee tellen" and the like when there is time to say it.
+        function nameWithLength(n) {
+            const full = n.say + ' ' + Music.lengthWords(n.beats);
+            return n.beats !== n.defaultBeats && n.beats * spb() >= nameTime(full) ? full : n.say;
+        }
+
         async function announce(id, phrase, number, barBeats) {
             UI.highlight(null);
             UI.showPhrase(phrase);
             UI.status('Luister naar de noten');
             await Voice.say(`Stukje ${number}.`);
-            for (const s of Music.sentences(phrase, barBeats)) {
-                if (id !== run) return;
-                await Voice.say(s, 0.85);
-                if (id !== run) return;
-                await sleep(250);
-            }
+            if (id !== run) return;
+            await playRange(id, phrase.notes, phrase.start, phrase.end, barBeats, 'names');
         }
 
         // namesOnly: read the notes aloud without playing.
@@ -768,6 +833,23 @@
     $('repeat').onclick = () => toggleSetting('repeat', 'Herhalen');
     $('metronome').onclick = () => toggleSetting('metronome', 'Metronoom');
     $('speakButtons').onclick = () => toggleSetting('speakButtons', 'Knoppen uitspreken');
+
+    // Checks both sound paths and shows the result as text the user can pass on.
+    $('soundTest').onclick = async () => {
+        Player.stop();
+        const unlocked = Sound.unlock();
+        $('testResult').textContent = 'Bezig met testen.';
+        const spoken = Voice.say('Dit is de stem. Nu volgen vier tikken.');
+        await unlocked;
+        await spoken;
+        const start = Sound.now() + 0.2;
+        for (let i = 0; i < 4; i++) {
+            if (Player.isPlaying()) return;
+            Sound.tick(i === 0, start + i * 0.6);
+            await new Promise(done => setTimeout(done, 600));
+        }
+        $('testResult').textContent = `${Voice.describe()} Tik: ${Sound.isRunning() ? 'geluid staat aan' : 'geblokkeerd door de browser'}.`;
+    };
 
     document.querySelectorAll('[data-hand]').forEach(b => b.onclick = () => {
         Player.stop();
